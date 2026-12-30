@@ -287,11 +287,9 @@ func newMux(q *Queue) *http.ServeMux {
 // The port is open by the time it returns.
 func startBackend(id string) (*Server, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0") // 0 = let the OS pick a free port
-	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: ln.Addr().String()}}, nil
 	if err != nil {
 		return nil, err
 	}
-	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: ln.Addr().String()}}, nil
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, id)
 	})
