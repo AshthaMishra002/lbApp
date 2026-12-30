@@ -285,25 +285,26 @@ func newMux(q *Queue) *http.ServeMux {
 
 // startBackend runs a simulated server on 127.0.0.1 that replies with its ID.
 // The port is open by the time it returns.
-func startBackend(id string, port int) (*Server, error) {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	ln, err := net.Listen("tcp", addr)
+func startBackend(id string) (*Server, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // 0 = let the OS pick a free port
+	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: ln.Addr().String()}}, nil
 	if err != nil {
 		return nil, err
 	}
+	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: ln.Addr().String()}}, nil
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, id)
 	})
 	go func() {
 		log.Fatalf("backend %s stopped: %v", id, http.Serve(ln, handler))
 	}()
-	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: addr}}, nil
+	return &Server{ID: id, URL: &url.URL{Scheme: "http", Host: ln.Addr().String()}}, nil
 }
 
 func main() {
 	var servers []*Server
 	for i := 1; i <= 3; i++ {
-		s, err := startBackend(fmt.Sprintf("server-%d", i), 9000+i)
+		s, err := startBackend(fmt.Sprintf("server-%d", i))
 		if err != nil {
 			log.Fatal(err)
 		}
