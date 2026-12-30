@@ -4,10 +4,93 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Go Load Balancer</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    button { font: inherit; padding: 0.4rem 0.8rem; cursor: pointer; }
+    #servers { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+    .card { border: 1px solid #ccc; border-left: 6px solid #b3261e; border-radius: 6px; padding: 1rem; }
+    .card.up { border-left-color: #1a7f37; }
+    .card h2 { margin: 0; font-size: 1.1rem; }
+    .card p { margin: 0.5rem 0; }
+    .table { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #ddd; }
+    .error { color: #b3261e; }
+  </style>
 </head>
 <body>
   <h1>Go Load Balancer</h1>
-  <p>Requests are shared round-robin across three backend servers.</p>
-  <p><a href="/proxy/">Send a request</a>, then reload to reach the next server.</p>
+  <p id="connection" role="status">Connecting…</p>
+  <button id="send" type="button">Send request</button>
+  <p id="message" class="error" role="alert"></p>
+
+  <div id="servers"></div>
+
+  <h2>Last 20 requests</h2>
+  <div class="table">
+    <table>
+      <thead><tr><th>Time</th><th>Path</th><th>Server</th><th>Status</th></tr></thead>
+      <tbody id="requests"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const cards = new Map(); // server ID -> its elements, reused so buttons keep focus
+
+    function element(tag, parent, text = "") {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      parent.append(node);
+      return node;
+    }
+
+    // Both buttons only send the request; the page updates from the event stream.
+    async function call(url, options) {
+      $("message").textContent = "";
+      try {
+        const res = await fetch(url, { cache: "no-store", ...options });
+        if (!res.ok) $("message").textContent = `${res.status}: ${await res.text()}`;
+      } catch {
+        $("message").textContent = "Could not reach the load balancer.";
+      }
+    }
+
+    function makeCard(id) {
+      const root = element("div", $("servers"));
+      element("h2", root, id);
+      const card = { root, health: element("p", root), count: element("p", root), button: element("button", root) };
+      card.button.type = "button";
+      card.button.addEventListener("click", () =>
+        call(`/api/v1/servers/${encodeURIComponent(id)}/toggle`, { method: "POST" }));
+      cards.set(id, card);
+      return card;
+    }
+
+    function render(state) {
+      for (const s of state.servers) {
+        const card = cards.get(s.id) || makeCard(s.id);
+        card.root.className = s.healthy ? "card up" : "card";
+        card.health.textContent = s.healthy ? "Up" : "Down";
+        card.count.textContent = `Requests: ${s.count}`;
+        card.button.textContent = s.healthy ? "Take down" : "Bring up";
+      }
+      $("requests").replaceChildren();
+      for (const r of state.requests) {
+        const row = element("tr", $("requests"));
+        element("td", row, new Date(r.time).toLocaleTimeString());
+        element("td", row, r.path);
+        element("td", row, r.serverId || "none");
+        element("td", row, r.status);
+      }
+    }
+
+    $("send").addEventListener("click", () => call("/proxy/"));
+
+    const events = new EventSource("/api/v1/events"); // reconnects by itself
+    events.onopen = () => { $("connection").textContent = "Live"; };
+    events.onerror = () => { $("connection").textContent = "Disconnected, retrying…"; };
+    events.onmessage = (e) => render(JSON.parse(e.data));
+  </script>
 </body>
 </html>
